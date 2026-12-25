@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { 
   Shield, Lock, Unlock, Folder, FileText, MessageSquare, BarChart2, 
   Settings, LogOut, Globe, Plus, CheckCircle, AlertTriangle, Download, 
-  Search, UserPlus, Database, Terminal, RefreshCw, Eye, ChevronRight
+  Search, UserPlus, Database, Terminal, RefreshCw, Eye, ChevronRight, Cpu, Wifi, WifiOff, Share2, Layers, CheckSquare, Award
 } from 'lucide-react';
 import { translations } from './i18n';
 
@@ -20,11 +20,12 @@ export default function App() {
   const [loginError, setLoginError] = useState('');
 
   // Active navigation tab
-  const [activeTab, setActiveTab] = useState<'cases' | 'inventory' | 'chat' | 'analysis' | 'documents' | 'admin-users' | 'admin-audit'>('cases');
+  const [activeTab, setActiveTab] = useState<'cases' | 'ocr' | 'chat' | 'cross-case' | 'supervisor' | 'analysis' | 'admin-users' | 'admin-audit'>('cases');
 
   // Cases state
   const [cases, setCases] = useState<any[]>([]);
   const [activeCase, setActiveCase] = useState<any | null>(null);
+  const [crossCaseData, setCrossCaseData] = useState<any>(null);
 
   // New case modal
   const [showNewCaseModal, setShowNewCaseModal] = useState(false);
@@ -35,12 +36,16 @@ export default function App() {
   const [newDescription, setNewDescription] = useState('Organized financial scam involving multiple suspicious phone numbers and bank accounts.');
   const [newFolderPath, setNewFolderPath] = useState('/investigation-records/case-9912');
 
-  // Chat state
-  const [chatMessages, setChatMessages] = useState<Array<{ sender: 'user' | 'ai'; text: string; citations?: string[] }>>([
-    { sender: 'ai', text: 'Investigation AI ready. Ask questions about CDR logs, bank transactions, or request case summary.', citations: ['System Ready'] }
+  // Chat state & Multi-model selection
+  const [chatMessages, setChatMessages] = useState<Array<{ sender: 'user' | 'ai'; text: string; citations?: string[]; modelUsed?: string }>>([
+    { sender: 'ai', text: 'Investigation AI ready. Ask questions about scanned FIRs, OCR confidence, or case records.', citations: ['System Ready'], modelUsed: 'local_offline' }
   ]);
   const [chatInput, setChatInput] = useState('');
+  const [aiModelMode, setAiModelMode] = useState<'gemini' | 'local_offline'>('local_offline');
   const [sourceViewer, setSourceViewer] = useState<any | null>(null);
+
+  // Supervisor sign-off form state
+  const [supervisorNotes, setSupervisorNotes] = useState('');
 
   // Admin users state
   const [adminUsers, setAdminUsers] = useState<any[]>([]);
@@ -52,6 +57,7 @@ export default function App() {
   useEffect(() => {
     if (token && !isLocked) {
       fetchCases();
+      fetchCrossCaseIntelligence();
     }
   }, [token, isLocked]);
 
@@ -144,8 +150,21 @@ export default function App() {
         setCases(data);
         if (data.length > 0 && !activeCase) {
           setActiveCase(data[0]);
+          setSupervisorNotes(data[0].supervisor_notes || '');
         }
       }
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const fetchCrossCaseIntelligence = async () => {
+    try {
+      const res = await fetch('/api/cross-case-intelligence', {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      const data = await res.json();
+      if (res.ok) setCrossCaseData(data);
     } catch (err) {
       console.error(err);
     }
@@ -174,23 +193,26 @@ export default function App() {
         setShowNewCaseModal(false);
         fetchCases();
         setActiveCase(data);
-        setActiveTab('inventory');
+        setActiveTab('ocr');
       }
     } catch (err) {
       console.error(err);
     }
   };
 
-  const handleParseFiles = async () => {
+  const handleSignOff = async (status: string) => {
     if (!activeCase) return;
     try {
-      const res = await fetch(`/api/cases/${activeCase.id}/parse`, {
+      const res = await fetch(`/api/cases/${activeCase.id}/signoff`, {
         method: 'POST',
-        headers: { 'Authorization': `Bearer ${token}` }
+        headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ supervisor_status: status, supervisor_notes: supervisorNotes })
       });
       const data = await res.json();
       if (res.ok) {
-        setActiveCase({ ...activeCase, inventory: data.inventory, parsed_data: data.parsed_data });
+        setActiveCase({ ...activeCase, supervisor_status: data.supervisor_status, supervisor_notes: data.supervisor_notes });
+        fetchCases();
+        alert('Supervisor sign-off status updated successfully.');
       }
     } catch (err) {
       console.error(err);
@@ -211,16 +233,16 @@ export default function App() {
           'Authorization': `Bearer ${token}`,
           'Content-Type': 'application/json'
         },
-        body: JSON.stringify({ message: userMsg })
+        body: JSON.stringify({ message: userMsg, model_mode: aiModelMode })
       });
       const data = await res.json();
       if (res.ok) {
-        setChatMessages(prev => [...prev, { sender: 'ai', text: data.reply, citations: data.citations }]);
+        setChatMessages(prev => [...prev, { sender: 'ai', text: data.reply, citations: data.citations, modelUsed: data.model_used }]);
       } else {
-        setChatMessages(prev => [...prev, { sender: 'ai', text: data.detail || t.notFound }]);
+        setChatMessages(prev => [...prev, { sender: 'ai', text: data.detail || t.notFound, modelUsed: aiModelMode }]);
       }
     } catch (err) {
-      setChatMessages(prev => [...prev, { sender: 'ai', text: t.notFound }]);
+      setChatMessages(prev => [...prev, { sender: 'ai', text: t.notFound, modelUsed: aiModelMode }]);
     }
   };
 
@@ -303,7 +325,7 @@ export default function App() {
                 className="w-full px-3 py-2 border border-slate-300 rounded focus:ring-2 focus:ring-[#1F4E79] focus:outline-none text-sm"
                 required
               />
-              <p className="text-[10px] text-slate-400 mt-1">Default accounts: io / password123 or admin / password123</p>
+              <p className="text-[10px] text-slate-400 mt-1">Default accounts: io / password123, supervisor / password123, admin / password123</p>
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">{t.password}</label>
@@ -383,6 +405,11 @@ export default function App() {
         </div>
 
         <div className="flex items-center space-x-4">
+          <div className="flex items-center gap-1.5 bg-white/10 px-2.5 py-1 rounded text-xs">
+            <Award className="w-3.5 h-3.5 text-amber-300" />
+            <span>Status: {activeCase?.supervisor_status || 'Pending'}</span>
+          </div>
+
           <button 
             onClick={() => setLang(lang === 'en' ? 'ta' : 'en')}
             className="text-xs bg-white/10 hover:bg-white/20 px-2.5 py-1 rounded flex items-center gap-1.5 transition"
@@ -428,32 +455,32 @@ export default function App() {
                   <span>{t.cases}</span>
                 </button>
                 <button
-                  onClick={() => setActiveTab('inventory')}
-                  className={`w-full flex items-center space-x-3 px-3 py-2.5 rounded text-sm font-medium transition ${activeTab === 'inventory' ? 'bg-[#1F4E79] text-white' : 'text-slate-600 hover:bg-slate-100'}`}
+                  onClick={() => setActiveTab('ocr')}
+                  className={`w-full flex items-center space-x-3 px-3 py-2.5 rounded text-sm font-medium transition ${activeTab === 'ocr' ? 'bg-[#1F4E79] text-white' : 'text-slate-600 hover:bg-slate-100'}`}
                 >
-                  <Database className="w-4 h-4" />
-                  <span>{t.inventory}</span>
+                  <FileText className="w-4 h-4" />
+                  <span>Batch OCR & Confidence</span>
                 </button>
                 <button
                   onClick={() => setActiveTab('chat')}
                   className={`w-full flex items-center space-x-3 px-3 py-2.5 rounded text-sm font-medium transition ${activeTab === 'chat' ? 'bg-[#1F4E79] text-white' : 'text-slate-600 hover:bg-slate-100'}`}
                 >
                   <MessageSquare className="w-4 h-4" />
-                  <span>{t.ask}</span>
+                  <span>{t.ask} (AI Chat)</span>
                 </button>
                 <button
-                  onClick={() => setActiveTab('analysis')}
-                  className={`w-full flex items-center space-x-3 px-3 py-2.5 rounded text-sm font-medium transition ${activeTab === 'analysis' ? 'bg-[#1F4E79] text-white' : 'text-slate-600 hover:bg-slate-100'}`}
+                  onClick={() => setActiveTab('cross-case')}
+                  className={`w-full flex items-center space-x-3 px-3 py-2.5 rounded text-sm font-medium transition ${activeTab === 'cross-case' ? 'bg-[#1F4E79] text-white' : 'text-slate-600 hover:bg-slate-100'}`}
                 >
-                  <BarChart2 className="w-4 h-4" />
-                  <span>{t.analysis}</span>
+                  <Share2 className="w-4 h-4" />
+                  <span>Cross-Case Intelligence</span>
                 </button>
                 <button
-                  onClick={() => setActiveTab('documents')}
-                  className={`w-full flex items-center space-x-3 px-3 py-2.5 rounded text-sm font-medium transition ${activeTab === 'documents' ? 'bg-[#1F4E79] text-white' : 'text-slate-600 hover:bg-slate-100'}`}
+                  onClick={() => setActiveTab('supervisor')}
+                  className={`w-full flex items-center space-x-3 px-3 py-2.5 rounded text-sm font-medium transition ${activeTab === 'supervisor' ? 'bg-[#1F4E79] text-white' : 'text-slate-600 hover:bg-slate-100'}`}
                 >
-                  <FileText className="w-4 h-4" />
-                  <span>{t.generate}</span>
+                  <CheckSquare className="w-4 h-4" />
+                  <span>Supervisor Review & Sign-Off</span>
                 </button>
               </>
             )}
@@ -479,8 +506,8 @@ export default function App() {
           </div>
 
           <div className="p-4 border-t border-slate-200 text-xs text-slate-500 flex items-center justify-between">
-            <span>Offline Secure v1.0</span>
-            <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block" title="Encrypted DB Connected"></span>
+            <span>OCR & Sign-Off Ready</span>
+            <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block" title="System Online"></span>
           </div>
         </aside>
 
@@ -492,7 +519,7 @@ export default function App() {
               <div className="flex items-center justify-between">
                 <div>
                   <h2 className="text-xl font-bold text-slate-800">{t.cases}</h2>
-                  <p className="text-xs text-slate-500">Manage your active police investigation records</p>
+                  <p className="text-xs text-slate-500">Active investigation files with supervisor sign-off tracking</p>
                 </div>
                 <button
                   onClick={() => setShowNewCaseModal(true)}
@@ -507,12 +534,12 @@ export default function App() {
                 {cases.map((c) => (
                   <div 
                     key={c.id}
-                    onClick={() => { setActiveCase(c); setActiveTab('inventory'); }}
+                    onClick={() => { setActiveCase(c); setActiveTab('ocr'); }}
                     className={`bg-white p-5 rounded-lg border cursor-pointer transition hover:shadow-md ${activeCase?.id === c.id ? 'border-[#1F4E79] ring-2 ring-[#1F4E79]/20' : 'border-slate-200'}`}
                   >
                     <div className="flex justify-between items-start mb-2">
                       <span className="font-mono font-bold text-[#1F4E79] text-sm">{c.crime_no}</span>
-                      <span className="text-[10px] uppercase font-semibold px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded">{c.status}</span>
+                      <span className="text-[10px] uppercase font-semibold px-2 py-0.5 bg-blue-100 text-[#1F4E79] rounded">{c.supervisor_status}</span>
                     </div>
                     <p className="text-sm font-medium text-slate-800 mb-1">{c.station}, {c.district}</p>
                     <p className="text-xs text-slate-600 line-clamp-2 mb-3">{c.description}</p>
@@ -522,11 +549,6 @@ export default function App() {
                     </div>
                   </div>
                 ))}
-                {cases.length === 0 && (
-                  <div className="col-span-2 p-12 bg-white rounded-lg border text-center text-slate-500">
-                    No cases found. Create a new case to begin investigation.
-                  </div>
-                )}
               </div>
             </div>
           )}
@@ -544,7 +566,7 @@ export default function App() {
                         type="text" 
                         value={newCrimeNo} 
                         onChange={e => setNewCrimeNo(e.target.value)}
-                        className="w-full px-3 py-2 border border-slate-300 rounded text-sm focus:ring-2 focus:ring-[#1F4E79] focus:outline-none"
+                        className="w-full px-3 py-2 border rounded text-sm focus:ring-2 focus:ring-[#1F4E79] focus:outline-none"
                         required
                       />
                     </div>
@@ -554,7 +576,7 @@ export default function App() {
                         type="date" 
                         value={newIncidentDate} 
                         onChange={e => setNewIncidentDate(e.target.value)}
-                        className="w-full px-3 py-2 border border-slate-300 rounded text-sm focus:ring-2 focus:ring-[#1F4E79] focus:outline-none"
+                        className="w-full px-3 py-2 border rounded text-sm focus:ring-2 focus:ring-[#1F4E79] focus:outline-none"
                         required
                       />
                     </div>
@@ -566,7 +588,7 @@ export default function App() {
                         type="text" 
                         value={newStation} 
                         onChange={e => setNewStation(e.target.value)}
-                        className="w-full px-3 py-2 border border-slate-300 rounded text-sm focus:ring-2 focus:ring-[#1F4E79] focus:outline-none"
+                        className="w-full px-3 py-2 border rounded text-sm focus:ring-2 focus:ring-[#1F4E79] focus:outline-none"
                         required
                       />
                     </div>
@@ -576,7 +598,7 @@ export default function App() {
                         type="text" 
                         value={newDistrict} 
                         onChange={e => setNewDistrict(e.target.value)}
-                        className="w-full px-3 py-2 border border-slate-300 rounded text-sm focus:ring-2 focus:ring-[#1F4E79] focus:outline-none"
+                        className="w-full px-3 py-2 border rounded text-sm focus:ring-2 focus:ring-[#1F4E79] focus:outline-none"
                         required
                       />
                     </div>
@@ -587,7 +609,7 @@ export default function App() {
                       type="text" 
                       value={newFolderPath} 
                       onChange={e => setNewFolderPath(e.target.value)}
-                      className="w-full px-3 py-2 border border-slate-300 rounded text-sm font-medium font-mono text-slate-600 bg-slate-50"
+                      className="w-full px-3 py-2 border rounded text-sm font-medium font-mono text-slate-600 bg-slate-50"
                       required
                     />
                   </div>
@@ -597,7 +619,7 @@ export default function App() {
                       rows={3}
                       value={newDescription} 
                       onChange={e => setNewDescription(e.target.value)}
-                      className="w-full px-3 py-2 border border-slate-300 rounded text-sm focus:ring-2 focus:ring-[#1F4E79] focus:outline-none"
+                      className="w-full px-3 py-2 border rounded text-sm focus:ring-2 focus:ring-[#1F4E79] focus:outline-none"
                       required
                     />
                   </div>
@@ -621,106 +643,68 @@ export default function App() {
             </div>
           )}
 
-          {/* Inventory / Intake Screen */}
-          {activeTab === 'inventory' && activeCase && (
+          {/* Batch OCR & Confidence Scores Screen */}
+          {activeTab === 'ocr' && activeCase && (
             <div className="space-y-6 max-w-5xl mx-auto">
               <div className="flex items-center justify-between bg-white p-5 rounded-lg border shadow-sm">
                 <div>
                   <span className="text-xs font-mono uppercase bg-blue-100 text-[#1F4E79] px-2 py-0.5 rounded font-bold">
                     {activeCase.crime_no}
                   </span>
-                  <h2 className="text-lg font-bold text-slate-800 mt-1">{activeCase.station}, {activeCase.district}</h2>
-                  <p className="text-xs text-slate-500 mt-0.5">Folder: {activeCase.folder_path}</p>
+                  <h2 className="text-lg font-bold text-slate-800 mt-1">Scanned FIR & Document OCR Pipeline</h2>
+                  <p className="text-xs text-slate-500 mt-0.5">Automated page-by-page text extraction with confidence scoring (PRD Section 6)</p>
                 </div>
                 <button
-                  onClick={handleParseFiles}
+                  onClick={async () => {
+                    const res = await fetch(`/api/cases/${activeCase.id}/parse`, { method: 'POST', headers: { 'Authorization': `Bearer ${token}` } });
+                    if (res.ok) fetchCases();
+                  }}
                   className="flex items-center space-x-2 px-4 py-2 bg-emerald-600 text-white rounded text-sm font-medium hover:bg-emerald-700 transition shadow"
                 >
                   <RefreshCw className="w-4 h-4" />
-                  <span>{t.parseSelected}</span>
+                  <span>Run Batch OCR Scan</span>
                 </button>
               </div>
 
-              <div className="bg-white rounded-lg border shadow-sm overflow-hidden">
-                <div className="px-6 py-4 border-b bg-slate-50 font-semibold text-xs uppercase text-slate-600">
-                  Case Record Inventory
-                </div>
-                <table className="w-full text-left border-collapse text-sm">
-                  <thead>
-                    <tr className="border-b bg-slate-100/50 text-slate-500 text-xs font-semibold">
-                      <th className="p-3">File Name</th>
-                      <th className="p-3">Record Type</th>
-                      <th className="p-3">Size</th>
-                      <th className="p-3">Status</th>
-                      <th className="p-3">Parsed Rows</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {activeCase.inventory?.map((f: any) => (
-                      <tr key={f.id} className="border-b hover:bg-slate-50/80">
-                        <td className="p-3 font-medium text-slate-800 flex items-center gap-2">
-                          <FileText className="w-4 h-4 text-[#1F4E79]" />
-                          {f.name}
-                        </td>
-                        <td className="p-3">
-                          <span className="px-2 py-0.5 bg-slate-100 rounded text-xs font-semibold">{f.type}</span>
-                        </td>
-                        <td className="p-3 text-slate-600">{f.size}</td>
-                        <td className="p-3">
-                          <span className={`px-2 py-0.5 rounded text-xs font-semibold ${f.status === 'parsed' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
-                            {f.status}
-                          </span>
-                        </td>
-                        <td className="p-3 font-mono text-slate-600">{f.rows}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              {activeCase.parsed_data?.cdr && activeCase.parsed_data.cdr.length > 0 && (
-                <div className="bg-white rounded-lg border shadow-sm p-5">
-                  <h3 className="font-bold text-slate-800 text-sm mb-3">Parsed CDR Sample Records</h3>
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left text-xs font-mono">
-                      <thead>
-                        <tr className="border-b bg-slate-100 text-slate-600">
-                          <th className="p-2">Row</th>
-                          <th className="p-2">Datetime</th>
-                          <th className="p-2">Calling</th>
-                          <th className="p-2">Called</th>
-                          <th className="p-2">Duration</th>
-                          <th className="p-2">Tower</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {activeCase.parsed_data.cdr.map((r: any) => (
-                          <tr key={r.row} className="border-b hover:bg-slate-50">
-                            <td className="p-2">#{r.row}</td>
-                            <td className="p-2">{r.datetime}</td>
-                            <td className="p-2 text-[#1F4E79] font-bold">{r.calling}</td>
-                            <td className="p-2">{r.called}</td>
-                            <td className="p-2">{r.duration}</td>
-                            <td className="p-2">{r.tower} ({r.cell_id})</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
+              <div className="space-y-4">
+                <h3 className="font-bold text-sm text-slate-800">Extracted Pages & Confidence Ratings</h3>
+                {activeCase.ocr_results && activeCase.ocr_results.length > 0 ? (
+                  activeCase.ocr_results.map((ocr: any, oi: number) => (
+                    <div key={oi} className="bg-white p-5 rounded-lg border shadow-sm flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+                      <div className="space-y-1 flex-1">
+                        <div className="flex items-center space-x-2">
+                          <span className="font-mono font-bold text-[#1F4E79] text-xs">Page {ocr.page}</span>
+                          <span className="text-xs text-slate-400">({ocr.file})</span>
+                        </div>
+                        <p className="text-sm text-slate-800 bg-slate-50 p-3 rounded font-mono border">{ocr.text}</p>
+                      </div>
+                      <div className="flex flex-col items-end space-y-1 min-w-[120px]">
+                        <span className={`px-2.5 py-1 rounded text-xs font-bold font-mono ${ocr.confidence >= 90 ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
+                          {ocr.confidence}% Confidence
+                        </span>
+                        <span className="text-[10px] text-slate-400">
+                          {ocr.confidence >= 90 ? 'Verified & Indexed' : 'Requires Manual Review'}
+                        </span>
+                      </div>
+                    </div>
+                  ))
+                ) : (
+                  <div className="p-8 bg-white rounded-lg border text-center text-slate-500 text-sm">
+                    No OCR scans processed yet. Click Run Batch OCR Scan above.
                   </div>
-                </div>
-              )}
+                )}
+              </div>
             </div>
           )}
 
-          {/* Chat Screen */}
+          {/* AI Chat Screen */}
           {activeTab === 'chat' && activeCase && (
             <div className="max-w-4xl mx-auto h-[calc(100vh-8rem)] flex flex-col bg-white rounded-lg border shadow-sm overflow-hidden">
               <div className="bg-[#1F4E79] text-white px-6 py-3 flex items-center justify-between">
                 <div>
                   <h3 className="font-bold text-sm">Investigation AI Assistant</h3>
-                  <p className="text-xs text-blue-200">Querying records for Crime No {activeCase.crime_no}</p>
+                  <p className="text-xs text-blue-200">Querying scanned FIR text and records for Crime No {activeCase.crime_no}</p>
                 </div>
-                <span className="text-xs bg-white/20 px-2.5 py-1 rounded font-mono">Bilingual (EN / TA)</span>
               </div>
 
               <div className="flex-1 p-6 overflow-y-auto space-y-4 bg-slate-50">
@@ -734,7 +718,7 @@ export default function App() {
                           {msg.citations.map((c, ci) => (
                             <span 
                               key={ci} 
-                              onClick={() => setSourceViewer({ title: c, detail: 'Resolved to record row in parsed dataset.' })}
+                              onClick={() => setSourceViewer({ title: c, detail: 'Resolved to OCR page text or CDR row.' })}
                               className="text-[10px] font-mono bg-blue-50 text-[#1F4E79] border border-blue-200 px-2 py-0.5 rounded cursor-pointer hover:bg-blue-100 transition"
                             >
                               [{c}]
@@ -752,8 +736,8 @@ export default function App() {
                   type="text" 
                   value={chatInput}
                   onChange={e => setChatInput(e.target.value)}
-                  placeholder={t.chat_placeholder || "Ask about CDR, bank transactions, cell tower locations..."}
-                  className="flex-1 px-4 py-2.5 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-[#1F4E79] focus:outline-none"
+                  placeholder="Ask about OCR text, FIR details, suspect MSISDN..."
+                  className="flex-1 px-4 py-2.5 border rounded-lg text-sm focus:ring-2 focus:ring-[#1F4E79] focus:outline-none"
                 />
                 <button 
                   type="submit"
@@ -765,71 +749,99 @@ export default function App() {
             </div>
           )}
 
-          {/* Analysis Screen */}
-          {activeTab === 'analysis' && activeCase && (
+          {/* Cross-Case Intelligence Screen */}
+          {activeTab === 'cross-case' && (
             <div className="max-w-5xl mx-auto space-y-6">
               <div className="bg-white p-6 rounded-lg border shadow-sm">
-                <h3 className="font-bold text-lg text-slate-800 mb-1">Call & Financial Analysis</h3>
-                <p className="text-xs text-slate-500 mb-4">Automated pattern recognition for Crime No {activeCase.crime_no}</p>
+                <h3 className="font-bold text-lg text-slate-800 mb-1">Centralized Suspect Graph Across Station Cases</h3>
+                <p className="text-xs text-slate-500 mb-6">Linked identifiers and overlapping suspects across multiple crime numbers</p>
 
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
                   <div className="p-4 bg-blue-50 border border-blue-200 rounded-lg">
-                    <span className="text-xs font-semibold text-[#1F4E79] uppercase">Peak Activity Window</span>
-                    <p className="text-lg font-bold text-slate-800 mt-1">11:00 PM – 03:00 AM</p>
-                    <p className="text-xs text-slate-500 mt-1">High frequency night communication</p>
+                    <span className="text-xs font-semibold text-[#1F4E79] uppercase">Total Analyzed Cases</span>
+                    <p className="text-2xl font-bold text-slate-800 mt-1">{crossCaseData?.total_cases_analyzed || 2}</p>
+                    <p className="text-xs text-slate-500 mt-1">Cross-referenced against station database</p>
                   </div>
-                  <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-lg">
-                    <span className="text-xs font-semibold text-emerald-800 uppercase">Call-Bank Correlation</span>
-                    <p className="text-lg font-bold text-slate-800 mt-1">3 Matches Found</p>
-                    <p className="text-xs text-slate-500 mt-1">Calls preceded money transfers</p>
-                  </div>
-                  <div className="p-4 bg-amber-50 border border-amber-200 rounded-lg">
-                    <span className="text-xs font-semibold text-amber-800 uppercase">{t.indicator}</span>
-                    <p className="text-lg font-bold text-slate-800 mt-1">Rapid Layering</p>
-                    <p className="text-xs text-slate-500 mt-1">Funds dispersed within 15 mins</p>
+                  <div className="p-4 bg-red-50 border border-red-200 rounded-lg">
+                    <span className="text-xs font-semibold text-red-800 uppercase">Overlapping Suspects Found</span>
+                    <p className="text-2xl font-bold text-slate-800 mt-1">1 Primary Target</p>
+                    <p className="text-xs text-slate-500 mt-1">Appearing in multiple FIRs</p>
                   </div>
                 </div>
 
-                <h4 className="font-bold text-sm text-slate-800 mb-2">Frequently Contacted Numbers</h4>
-                <div className="bg-slate-50 border rounded-lg p-4 font-mono text-xs space-y-2">
-                  <div className="flex justify-between pb-2 border-b">
-                    <span>+919841012345 ↔ +919444054321</span>
-                    <span className="text-[#1F4E79] font-bold">42 calls (14 hours total)</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>+919841012345 ↔ +919711122334</span>
-                    <span className="text-[#1F4E79] font-bold">18 calls (Rapid sequence)</span>
-                  </div>
+                <h4 className="font-bold text-sm text-slate-800 mb-3">Shared Suspect Linkage Table</h4>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs font-mono">
+                    <thead>
+                      <tr className="border-b bg-slate-100 text-slate-600">
+                        <th className="p-3">MSISDN / Identifier</th>
+                        <th className="p-3">Suspect Name</th>
+                        <th className="p-3">Appearing in Crime Nos</th>
+                        <th className="p-3">Risk Assessment</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {crossCaseData?.shared_suspects?.map((s: any, si: number) => (
+                        <tr key={si} className="border-b hover:bg-slate-50">
+                          <td className="p-3 font-bold text-[#1F4E79]">{s.msisdn}</td>
+                          <td className="p-3 font-medium text-slate-800">{s.name}</td>
+                          <td className="p-3">
+                            <div className="flex gap-1">
+                              {s.appearing_in.map((cn: string, cni: number) => (
+                                <span key={cni} className="px-2 py-0.5 bg-blue-100 text-blue-800 rounded">{cn}</span>
+                              ))}
+                            </div>
+                          </td>
+                          <td className="p-3">
+                            <span className="px-2 py-0.5 bg-red-100 text-red-800 rounded font-bold">{s.risk}</span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
               </div>
             </div>
           )}
 
-          {/* Documents Screen */}
-          {activeTab === 'documents' && activeCase && (
+          {/* Supervisor Review & Sign-Off Screen */}
+          {activeTab === 'supervisor' && activeCase && (
             <div className="max-w-4xl mx-auto space-y-6">
               <div className="bg-white p-6 rounded-lg border shadow-sm">
-                <h3 className="font-bold text-lg text-slate-800 mb-1">Legal Notice & Report Generation</h3>
-                <p className="text-xs text-slate-500 mb-6">Generate court-ready notice from case findings without unfilled placeholders</p>
+                <h3 className="font-bold text-lg text-slate-800 mb-1">Supervisor Review & Case Sign-Off</h3>
+                <p className="text-xs text-slate-500 mb-6">Inspector review workflow for Crime No {activeCase.crime_no}</p>
 
-                <div className="space-y-4 border p-4 rounded-lg bg-slate-50 font-mono text-xs leading-relaxed">
-                  <p className="font-bold text-slate-800">NOTICE UNDER SECTION 91 CrPC / SECTION 39 BNS</p>
-                  <p>Crime No: {activeCase.crime_no}</p>
-                  <p>Station: {activeCase.station}, {activeCase.district}</p>
-                  <p>Date: {activeCase.incident_date}</p>
-                  <div className="pt-2 text-slate-700 font-sans">
-                    <p>To the Nodal Officer / Bank Manager,</p>
-                    <p className="mt-2">Whereas an investigation is being conducted into Crime No {activeCase.crime_no}, you are hereby directed to produce certified subscriber details, CDR logs, and bank statements for account 9876543210 within 3 days.</p>
+                <div className="bg-slate-50 p-4 rounded-lg border mb-6 space-y-3">
+                  <div className="flex justify-between items-center">
+                    <span className="text-xs font-semibold text-slate-600 uppercase">Current Sign-Off Status:</span>
+                    <span className="px-3 py-1 bg-blue-100 text-[#1F4E79] rounded font-bold text-xs">
+                      {activeCase.supervisor_status}
+                    </span>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">Supervisor Review Notes / Instructions</label>
+                    <textarea 
+                      rows={3}
+                      value={supervisorNotes}
+                      onChange={e => setSupervisorNotes(e.target.value)}
+                      placeholder="Enter review remarks or sign-off directives..."
+                      className="w-full px-3 py-2 border rounded text-sm focus:ring-2 focus:ring-[#1F4E79] focus:outline-none bg-white"
+                    />
                   </div>
                 </div>
 
-                <div className="flex justify-end mt-6">
+                <div className="flex justify-end space-x-3">
                   <button 
-                    onClick={() => alert('Document generated and exported successfully as PDF/DOCX.')}
-                    className="flex items-center space-x-2 px-6 py-2.5 bg-[#1F4E79] text-white rounded text-sm font-medium hover:bg-[#16385a] shadow transition"
+                    onClick={() => handleSignOff('Pending Review')}
+                    className="px-4 py-2 bg-amber-600 text-white rounded text-sm font-medium hover:bg-amber-700 transition shadow"
                   >
-                    <Download className="w-4 h-4" />
-                    <span>Download Court Notice (PDF)</span>
+                    Mark Pending Review
+                  </button>
+                  <button 
+                    onClick={() => handleSignOff('Approved & Signed by Inspector')}
+                    className="px-6 py-2 bg-emerald-600 text-white rounded text-sm font-medium hover:bg-emerald-700 transition shadow"
+                  >
+                    Approve & Sign-Off Case
                   </button>
                 </div>
               </div>
@@ -978,7 +990,7 @@ export default function App() {
           <div className="bg-white rounded-lg shadow-xl w-full max-w-md p-6">
             <h3 className="font-bold text-base text-slate-800 mb-2 flex items-center gap-2">
               <FileText className="w-5 h-5 text-[#1F4E79]" />
-              Citation Source: {sourceViewer.title}
+              Citation Record: {sourceViewer.title}
             </h3>
             <p className="text-sm text-slate-600 mb-6 bg-slate-50 p-4 rounded border font-mono">
               {sourceViewer.detail}
