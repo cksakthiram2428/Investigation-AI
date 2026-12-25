@@ -1,0 +1,7 @@
+{
+  "name": "Investigation AI - Investigation Chat",
+  "description": "Offline-first intelligent investigation assistant for law enforcement officers to parse CDR, IPDR, CAF, and bank records, chat with citations, analyze call records, and generate reports.",
+  "capabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
